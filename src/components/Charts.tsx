@@ -53,10 +53,12 @@ export function CategoryDonutChart({
               ))}
             </Pie>
             <Tooltip
+              cursor={false}
               formatter={(value) => formatMoney(Number(value), currency)}
               contentStyle={{
                 borderRadius: "12px",
                 border: "1px solid #e2e8f0",
+                boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.08)",
                 fontSize: "12px",
               }}
             />
@@ -97,44 +99,82 @@ export function CashflowTrendChart({
   currency: CurrencyCode;
 }) {
   return (
-    <div className="h-60 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-          <XAxis
-            dataKey="label"
-            axisLine={false}
-            tickLine={false}
-            tick={{ fontSize: 12, fill: "#64748b" }}
-          />
-          <YAxis
-            axisLine={false}
-            tickLine={false}
-            tick={{ fontSize: 11, fill: "#64748b" }}
-            tickFormatter={(v) => formatCompactMoney(Number(v), currency)}
-          />
-          <Tooltip
-            formatter={(value, name) => [
-              formatMoney(Number(value), currency),
-              String(name).charAt(0).toUpperCase() + String(name).slice(1),
-            ]}
-            contentStyle={{
-              borderRadius: "12px",
-              border: "1px solid #e2e8f0",
-              fontSize: "12px",
-            }}
-          />
-          <Bar dataKey="income" name="Income" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={24} />
-          <Bar
-            dataKey="expense"
-            name="Expense"
-            fill="#f97316"
-            radius={[6, 6, 0, 0]}
-            maxBarSize={24}
-          />
-          <Bar dataKey="saved" name="Saved" fill="#0ea5e9" radius={[6, 6, 0, 0]} maxBarSize={24} />
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-slate-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
+          Income
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-orange-500" />
+          Expense
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" />
+          Saved
+        </span>
+      </div>
+      <div className="h-52 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            barGap={4}
+            barCategoryGap="24%"
+            margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+            <XAxis
+              dataKey="label"
+              axisLine={false}
+              tickLine={false}
+              tick={{ fontSize: 12, fill: "#64748b" }}
+            />
+            <YAxis
+              axisLine={false}
+              tickLine={false}
+              tick={{ fontSize: 11, fill: "#64748b" }}
+              tickFormatter={(v) => formatCompactMoney(Number(v), currency)}
+            />
+            <Tooltip
+              cursor={false}
+              formatter={(value, name) => [
+                formatMoney(Number(value), currency),
+                String(name).charAt(0).toUpperCase() + String(name).slice(1),
+              ]}
+              labelStyle={{ fontWeight: 700, color: "#0f172a", marginBottom: "4px" }}
+              contentStyle={{
+                borderRadius: "12px",
+                border: "1px solid #e2e8f0",
+                boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.08)",
+                backgroundColor: "#ffffff",
+                padding: "10px 12px",
+                fontSize: "12px",
+              }}
+            />
+            <Bar
+              dataKey="income"
+              name="Income"
+              fill="#10b981"
+              radius={[6, 6, 0, 0]}
+              maxBarSize={20}
+            />
+            <Bar
+              dataKey="expense"
+              name="Expense"
+              fill="#f97316"
+              radius={[6, 6, 0, 0]}
+              maxBarSize={20}
+            />
+            <Bar
+              dataKey="saved"
+              name="Saved"
+              fill="#0ea5e9"
+              radius={[6, 6, 0, 0]}
+              maxBarSize={20}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }
