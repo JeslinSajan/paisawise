@@ -1,0 +1,254 @@
+import { buildCoachAnalysis } from "./coach";
+import { CATEGORY_BUCKET_MAP, CATEGORY_COLOR_MAP } from "./constants";
+import { ensureSchema, getSql } from "./db";
+import {
+  formatMonthLabel,
+  getCurrentMonth,
+  getMonthRange,
+  normalizeDateString,
+  shiftMonth,
+} from "./format";
+import type {
+  Budget,
+  BudgetWithUsage,
+  CategorySlice,
+  CoachData,
+  DashboardData,
+  Goal,
+  GoalPriority,
+  MonthlyPoint,
+  Transaction,
+  TransactionType,
+  BucketType,
+  UserProfile,
+} from "./types";
+
+export function mapTransactionRow(row: Record<string, unknown>): Transaction {
+  return {
+    id: String(row.id),
+    type: String(row.type) as TransactionType,
+    bucket: String(row.bucket) as BucketType,
+    category: String(row.category),
+    title: String(row.title),
+    amount: Number(row.amount),
+    paymentMode: String(row.payment_mode || "UPI"),
+    txDate: normalizeDateString(row.tx_date),
+    notes: String(row.notes || ""),
+    isRecurring: Boolean(row.is_recurring),
+    createdAt: String(row.created_at),
+  };
+}
+
+export function mapBudgetRow(row: Record<string, unknown>): Budget {
+  return {
+    id: String(row.id),
+    category: String(row.category),
+    monthlyLimit: Number(row.monthly_limit),
+  };
+}
+
+export function mapGoalRow(row: Record<string, unknown>): Goal {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    targetAmount: Number(row.target_amount),
+    currentAmount: Number(row.current_amount),
+    targetDate: row.target_date ? normalizeDateString(row.target_date) : null,
+    priority: (String(row.priority || "medium") as GoalPriority),
+  };
+}
+
+export async function getUserTransactionsForRange(
+  userId: string,
+  start: string,
+  end: string
+): Promise<Transaction[]> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring, created_at
+    FROM transactions
+    WHERE user_id = ${userId} AND tx_date >= ${start} AND tx_date <= ${end}
+    ORDER BY tx_date DESC, created_at DESC
+  `;
+  return rows.map((r) => mapTransactionRow(r as Record<string, unknown>));
+}
+
+export async function getUserBudgets(userId: string): Promise<Budget[]> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, category, monthly_limit
+    FROM budgets
+    WHERE user_id = ${userId}
+    ORDER BY category ASC
+  `;
+  return rows.map((r) => mapBudgetRow(r as Record<string, unknown>));
+}
+
+export async function getUserGoals(userId: string): Promise<Goal[]> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, name, target_amount, current_amount, target_date, priority
+    FROM goals
+    WHERE user_id = ${userId}
+    ORDER BY
+      CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+      created_at DESC
+  `;
+  return rows.map((r) => mapGoalRow(r as Record<string, unknown>));
+}
+
+export async function getDashboardData(user: UserProfile, month: string): Promise<DashboardData> {
+  const { start, end, daysInMonth } = getMonthRange(month);
+  const trendStartMonth = shiftMonth(month, -5);
+  const { start: trendStart } = getMonthRange(trendStartMonth);
+  const prevMonth = shiftMonth(month, -1);
+  const { start: prevStart, end: prevEnd } = getMonthRange(prevMonth);
+
+  const [trendTx, budgets, goals] = await Promise.all([
+    getUserTransactionsForRange(user.id, trendStart, end),
+    getUserBudgets(user.id),
+    getUserGoals(user.id),
+  ]);
+
+  const currentTx = trendTx.filter((t) => t.txDate >= start && t.txDate <= end);
+  const previousTx = trendTx.filter((t) => t.txDate >= prevStart && t.txDate <= prevEnd);
+
+  const actualIncome = currentTx
+    .filter((t) => t.type === "income")
+    .reduce((sum, t) => sum + t.amount, 0);
+  const income = actualIncome > 0 ? actualIncome : user.monthlyIncome;
+
+  const needSpend = currentTx
+    .filter((t) => t.type === "expense" && t.bucket === "need")
+    .reduce((sum, t) => sum + t.amount, 0);
+  const wantSpend = currentTx
+    .filter((t) => t.type === "expense" && t.bucket === "want")
+    .reduce((sum, t) => sum + t.amount, 0);
+  const explicitSavings = currentTx
+    .filter((t) => t.type === "expense" && t.bucket === "savings")
+    .reduce((sum, t) => sum + t.amount, 0);
+
+  const expense = needSpend + wantSpend;
+  const netSaved = income > 0 ? Math.max(income - expense, explicitSavings) : explicitSavings;
+  const savingsRate = income > 0 ? Number(((netSaved / income) * 100).toFixed(1)) : 0;
+
+  const isCurrentMonth = month === getCurrentMonth();
+  const todayDay = new Date().getDate();
+  const daysLeftInMonth = isCurrentMonth ? Math.max(1, daysInMonth - todayDay + 1) : daysInMonth;
+  const spendableBudget = income > 0 ? income * ((user.needsPct + user.wantsPct) / 100) : 0;
+  const remainingSpendable = Math.max(0, spendableBudget - expense);
+  const dailySafeToSpend = isCurrentMonth
+    ? Math.round(remainingSpendable / daysLeftInMonth)
+    : Math.round(spendableBudget / daysInMonth);
+
+  // Category breakdown (living expenses only)
+  const catMap = new Map<string, number>();
+  for (const t of currentTx) {
+    if (t.type === "expense" && t.bucket !== "savings") {
+      catMap.set(t.category, (catMap.get(t.category) ?? 0) + t.amount);
+    }
+  }
+  const categoryBreakdown: CategorySlice[] = Array.from(catMap.entries())
+    .map(([category, amount]) => ({
+      category,
+      amount: Math.round(amount),
+      bucket: CATEGORY_BUCKET_MAP[category] ?? "want",
+      color: CATEGORY_COLOR_MAP[category] ?? "#64748b",
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  // 6-month trend
+  const monthlyTrend: MonthlyPoint[] = [];
+  for (let i = -5; i <= 0; i++) {
+    const m = shiftMonth(month, i);
+    const { start: mStart, end: mEnd } = getMonthRange(m);
+    const mTx = trendTx.filter((t) => t.txDate >= mStart && t.txDate <= mEnd);
+    const mInc = mTx.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
+    const mExp = mTx
+      .filter((t) => t.type === "expense" && t.bucket !== "savings")
+      .reduce((s, t) => s + t.amount, 0);
+    const mSavTx = mTx
+      .filter((t) => t.type === "expense" && t.bucket === "savings")
+      .reduce((s, t) => s + t.amount, 0);
+    const effInc = mInc > 0 ? mInc : i === 0 ? user.monthlyIncome : 0;
+    monthlyTrend.push({
+      month: m,
+      label: formatMonthLabel(m, "short"),
+      income: Math.round(effInc),
+      expense: Math.round(mExp),
+      saved: Math.round(Math.max(effInc - mExp, mSavTx)),
+    });
+  }
+
+  // Budget alerts
+  const budgetAlerts: BudgetWithUsage[] = budgets
+    .filter((b) => b.monthlyLimit > 0)
+    .map((b) => {
+      const spent = Math.round(catMap.get(b.category) ?? 0);
+      const pct = Math.round((spent / b.monthlyLimit) * 100);
+      return {
+        ...b,
+        spent,
+        pct,
+        bucket: CATEGORY_BUCKET_MAP[b.category] ?? "want",
+      };
+    })
+    .sort((a, b) => b.pct - a.pct);
+
+  // Top insight from coach
+  const coach = buildCoachAnalysis({
+    month,
+    user,
+    currentTx,
+    previousTx,
+    budgets,
+    goals,
+  });
+
+  return {
+    month,
+    user,
+    income: Math.round(income),
+    expense: Math.round(expense),
+    needSpend: Math.round(needSpend),
+    wantSpend: Math.round(wantSpend),
+    explicitSavings: Math.round(explicitSavings),
+    netSaved: Math.round(netSaved),
+    savingsRate,
+    dailySafeToSpend,
+    daysLeftInMonth,
+    categoryBreakdown,
+    monthlyTrend,
+    recentTransactions: currentTx.slice(0, 7),
+    budgetAlerts: budgetAlerts.slice(0, 4),
+    topInsight: coach.insights[0] ?? null,
+    goalCount: goals.length,
+    totalGoalSaved: Math.round(goals.reduce((s, g) => s + g.currentAmount, 0)),
+    totalGoalTarget: Math.round(goals.reduce((s, g) => s + g.targetAmount, 0)),
+  };
+}
+
+export async function getCoachData(user: UserProfile, month: string): Promise<CoachData> {
+  const { start, end } = getMonthRange(month);
+  const prevMonth = shiftMonth(month, -1);
+  const { start: prevStart, end: prevEnd } = getMonthRange(prevMonth);
+
+  const [currentTx, previousTx, budgets, goals] = await Promise.all([
+    getUserTransactionsForRange(user.id, start, end),
+    getUserTransactionsForRange(user.id, prevStart, prevEnd),
+    getUserBudgets(user.id),
+    getUserGoals(user.id),
+  ]);
+
+  return buildCoachAnalysis({
+    month,
+    user,
+    currentTx,
+    previousTx,
+    budgets,
+    goals,
+  });
+}

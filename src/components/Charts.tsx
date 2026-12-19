@@ -1,0 +1,140 @@
+"use client";
+
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { formatCompactMoney, formatMoney } from "@/lib/format";
+import type { CategorySlice, CurrencyCode, MonthlyPoint } from "@/lib/types";
+
+export function CategoryDonutChart({
+  data,
+  currency,
+}: {
+  data: CategorySlice[];
+  currency: CurrencyCode;
+}) {
+  if (data.length === 0) {
+    return (
+      <div className="h-60 flex items-center justify-center text-sm text-slate-400 text-center px-6">
+        Add your first expense to see your category spending breakdown.
+      </div>
+    );
+  }
+
+  const top = data.slice(0, 6);
+  const total = data.reduce((sum, d) => sum + d.amount, 0);
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+      <div className="h-56 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={top}
+              dataKey="amount"
+              nameKey="category"
+              cx="50%"
+              cy="50%"
+              innerRadius={56}
+              outerRadius={84}
+              paddingAngle={2}
+            >
+              {top.map((entry) => (
+                <Cell key={entry.category} fill={entry.color} stroke="none" />
+              ))}
+            </Pie>
+            <Tooltip
+              formatter={(value) => formatMoney(Number(value), currency)}
+              contentStyle={{
+                borderRadius: "12px",
+                border: "1px solid #e2e8f0",
+                fontSize: "12px",
+              }}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="space-y-2.5">
+        {top.map((item) => {
+          const pct = total > 0 ? Math.round((item.amount / total) * 100) : 0;
+          return (
+            <div key={item.category} className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="text-slate-700 font-medium truncate">{item.category}</span>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="font-semibold text-slate-900">
+                  {formatMoney(item.amount, currency)}
+                </span>
+                <span className="text-slate-400 ml-1.5">{pct}%</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function CashflowTrendChart({
+  data,
+  currency,
+}: {
+  data: MonthlyPoint[];
+  currency: CurrencyCode;
+}) {
+  return (
+    <div className="h-60 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+          <XAxis
+            dataKey="label"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fontSize: 12, fill: "#64748b" }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fontSize: 11, fill: "#64748b" }}
+            tickFormatter={(v) => formatCompactMoney(Number(v), currency)}
+          />
+          <Tooltip
+            formatter={(value, name) => [
+              formatMoney(Number(value), currency),
+              String(name).charAt(0).toUpperCase() + String(name).slice(1),
+            ]}
+            contentStyle={{
+              borderRadius: "12px",
+              border: "1px solid #e2e8f0",
+              fontSize: "12px",
+            }}
+          />
+          <Bar dataKey="income" name="Income" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={24} />
+          <Bar
+            dataKey="expense"
+            name="Expense"
+            fill="#f97316"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={24}
+          />
+          <Bar dataKey="saved" name="Saved" fill="#0ea5e9" radius={[6, 6, 0, 0]} maxBarSize={24} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
