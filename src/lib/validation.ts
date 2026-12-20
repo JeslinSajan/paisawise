@@ -23,6 +23,14 @@ export const transactionSchema = z.object({
   txDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format"),
   notes: z.string().trim().max(300).optional().default(""),
   isRecurring: z.boolean().optional().default(false),
+  status: z.enum(["pending", "confirmed"]).optional(),
+  accountLast4: z.string().trim().max(4).optional().default(""),
+});
+
+export const ingestSmsSchema = z.object({
+  text: z.string().trim().min(5, "SMS text is required").max(2000),
+  sender: z.string().trim().max(40).optional().default(""),
+  token: z.string().trim().max(200).optional(),
 });
 
 export const budgetUpsertSchema = z.object({

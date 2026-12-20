@@ -62,12 +62,44 @@ export async function ensureSchema(): Promise<void> {
           tx_date DATE NOT NULL,
           notes TEXT NOT NULL DEFAULT '',
           is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+          status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('pending', 'confirmed')),
+          account_last4 TEXT NOT NULL DEFAULT '',
+          source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sms')),
+          raw_sms TEXT NOT NULL DEFAULT '',
+          sms_hash TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
 
+      // Safe idempotent migrations for existing Neon deployments
+      await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'confirmed'`;
+      await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS account_last4 TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'`;
+      await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS raw_sms TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS sms_hash TEXT`;
+
       await sql`
         CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, tx_date DESC)
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_transactions_user_status ON transactions(user_id, status)
+      `;
+
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_user_sms_hash
+        ON transactions(user_id, sms_hash)
+        WHERE sms_hash IS NOT NULL
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS ingest_tokens (
+          user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          token_hash TEXT UNIQUE NOT NULL,
+          token_prefix TEXT NOT NULL,
+          last_used_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
       `;
 
       await sql`

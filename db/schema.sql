@@ -36,10 +36,25 @@ CREATE TABLE IF NOT EXISTS transactions (
   tx_date DATE NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
   is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('pending', 'confirmed')),
+  account_last4 TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sms')),
+  raw_sms TEXT NOT NULL DEFAULT '',
+  sms_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, tx_date DESC);
+CREATE INDEX IF NOT EXISTS idx_transactions_user_status ON transactions(user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_user_sms_hash ON transactions(user_id, sms_hash) WHERE sms_hash IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS ingest_tokens (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT UNIQUE NOT NULL,
+  token_prefix TEXT NOT NULL,
+  last_used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS budgets (
   id UUID PRIMARY KEY,

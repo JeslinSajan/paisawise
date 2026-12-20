@@ -2,15 +2,23 @@
 
 import { useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  Loader2,
+  MessageSquareText,
   Pencil,
   Plus,
   Search,
   Trash2,
 } from "lucide-react";
-import { CATEGORIES } from "@/lib/constants";
+import {
+  CATEGORIES,
+  CATEGORY_BUCKET_MAP,
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+} from "@/lib/constants";
 import { formatMoney, formatMonthLabel, formatShortDate, shiftMonth } from "@/lib/format";
 import type { Transaction, UserProfile } from "@/lib/types";
 import TransactionModal from "./TransactionModal";
@@ -19,18 +27,25 @@ export default function TransactionsClient({
   user,
   initialMonth,
   initialTransactions,
+  initialPending,
 }: {
   user: UserProfile;
   initialMonth: string;
   initialTransactions: Transaction[];
+  initialPending: Transaction[];
 }) {
   const [month, setMonth] = useState(initialMonth);
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [pending, setPending] = useState<Transaction[]>(initialPending);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [bucketFilter, setBucketFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [accountFilter, setAccountFilter] = useState("all");
   const [loading, setLoading] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [pendingCategories, setPendingCategories] = useState<Record<string, string>>({});
+  const [expandedSmsId, setExpandedSmsId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
 
@@ -44,31 +59,96 @@ export default function TransactionsClient({
         const data = await res.json();
         setMonth(targetMonth);
         setTransactions(data.transactions);
+        if (Array.isArray(data.pendingTransactions)) {
+          setPending(data.pendingTransactions);
+        }
       }
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!window.confirm("Delete this transaction?")) return;
-    const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setTransactions((prev) => prev.filter((t) => t.id !== id));
+  async function handleConfirmPending(tx: Transaction) {
+    setConfirmingId(tx.id);
+    const chosenCategory = pendingCategories[tx.id] ?? tx.category;
+    const chosenBucket =
+      tx.type === "income" ? "income" : (CATEGORY_BUCKET_MAP[chosenCategory] ?? tx.bucket);
+    try {
+      const res = await fetch(`/api/transactions/${tx.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "confirmed",
+          category: chosenCategory,
+          bucket: chosenBucket,
+        }),
+      });
+      if (res.ok) {
+        await refresh(month);
+      }
+    } finally {
+      setConfirmingId(null);
     }
   }
+
+  async function handleConfirmAll() {
+    setConfirmingId("ALL");
+    try {
+      for (const tx of pending) {
+        const chosenCategory = pendingCategories[tx.id] ?? tx.category;
+        const chosenBucket =
+          tx.type === "income" ? "income" : (CATEGORY_BUCKET_MAP[chosenCategory] ?? tx.bucket);
+        await fetch(`/api/transactions/${tx.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: "confirmed",
+            category: chosenCategory,
+            bucket: chosenBucket,
+          }),
+        });
+      }
+      await refresh(month);
+    } finally {
+      setConfirmingId(null);
+    }
+  }
+
+  async function handleDelete(id: string, isPending = false) {
+    if (!window.confirm(isPending ? "Discard this pending SMS entry?" : "Delete this transaction?")) {
+      return;
+    }
+    const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      if (isPending) {
+        setPending((prev) => prev.filter((t) => t.id !== id));
+      } else {
+        setTransactions((prev) => prev.filter((t) => t.id !== id));
+      }
+    }
+  }
+
+  const accounts = Array.from(
+    new Set(
+      [...transactions, ...pending]
+        .map((t) => t.accountLast4)
+        .filter((a) => Boolean(a))
+    )
+  ).sort();
 
   const filtered = transactions.filter((t) => {
     if (typeFilter !== "all" && t.type !== typeFilter) return false;
     if (bucketFilter !== "all" && t.bucket !== bucketFilter) return false;
     if (categoryFilter !== "all" && t.category !== categoryFilter) return false;
+    if (accountFilter !== "all" && t.accountLast4 !== accountFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
         t.title.toLowerCase().includes(q) ||
         t.category.toLowerCase().includes(q) ||
         t.notes.toLowerCase().includes(q) ||
-        t.paymentMode.toLowerCase().includes(q)
+        t.paymentMode.toLowerCase().includes(q) ||
+        t.accountLast4.toLowerCase().includes(q)
       );
     }
     return true;
@@ -88,7 +168,7 @@ export default function TransactionsClient({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Expenses &amp; Income</h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Search, filter, edit, or export your cloud-synced entries
+            Review auto-detected bank SMS or manage your confirmed entries
           </p>
         </div>
 
@@ -134,6 +214,151 @@ export default function TransactionsClient({
         </div>
       </div>
 
+      {/* Pending Bank SMS Review Queue */}
+      {pending.length > 0 && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <MessageSquareText className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Pending Bank SMS ({pending.length})
+                </h2>
+                <p className="text-[11px] text-amber-900/80">
+                  Confirm or adjust category below — pending entries don&apos;t count in budgets
+                  until confirmed.
+                </p>
+              </div>
+            </div>
+            {pending.length > 1 && (
+              <button
+                onClick={handleConfirmAll}
+                disabled={confirmingId === "ALL"}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold px-3.5 py-2"
+              >
+                {confirmingId === "ALL" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                Confirm All
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            {pending.map((tx) => {
+              const catOptions = tx.type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+              const selectedCat = pendingCategories[tx.id] ?? tx.category;
+              const expanded = expandedSmsId === tx.id;
+              return (
+                <div
+                  key={tx.id}
+                  className="bg-white border border-amber-200/80 rounded-xl p-3.5 space-y-2.5 shadow-sm"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 truncate">
+                          {tx.title}
+                        </span>
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          Pending
+                        </span>
+                        {tx.accountLast4 && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                            •••• {tx.accountLast4}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {formatShortDate(tx.txDate)} • {tx.paymentMode}
+                        {tx.rawSms && (
+                          <>
+                            {" • "}
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSmsId(expanded ? null : tx.id)}
+                              className="text-emerald-600 hover:underline font-medium"
+                            >
+                              {expanded ? "Hide SMS" : "View SMS"}
+                            </button>
+                          </>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span
+                        className={`text-sm font-bold mr-1 ${
+                          tx.type === "income" ? "text-emerald-600" : "text-rose-600"
+                        }`}
+                      >
+                        {tx.type === "income" ? "+" : "-"}
+                        {formatMoney(tx.amount, user.currency)}
+                      </span>
+                      <select
+                        value={selectedCat}
+                        onChange={(e) =>
+                          setPendingCategories((prev) => ({ ...prev, [tx.id]: e.target.value }))
+                        }
+                        className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-slate-50 font-medium outline-none focus:border-emerald-500"
+                      >
+                        {catOptions.map((c) => (
+                          <option key={c.name} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmPending(tx)}
+                        disabled={confirmingId === tx.id}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold px-3 py-1.5"
+                      >
+                        {confirmingId === tx.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTx(tx);
+                          setModalOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-emerald-600"
+                        title="Edit details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(tx.id, true)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Discard"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {expanded && tx.rawSms && (
+                    <p className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-600 leading-relaxed">
+                      {tx.rawSms}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-card">
@@ -157,14 +382,18 @@ export default function TransactionsClient({
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div
+        className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-card grid grid-cols-1 sm:grid-cols-2 ${
+          accounts.length > 0 ? "lg:grid-cols-5" : "lg:grid-cols-4"
+        } gap-3`}
+      >
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search title, UPI, notes..."
+            placeholder="Search title, UPI, account..."
             className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-500"
           />
         </div>
@@ -200,13 +429,29 @@ export default function TransactionsClient({
             </option>
           ))}
         </select>
+        {accounts.length > 0 && (
+          <select
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white outline-none"
+          >
+            <option value="all">All Accounts</option>
+            {accounts.map((acc) => (
+              <option key={acc} value={acc}>
+                A/c •••• {acc}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {/* Transactions List */}
+      {/* Confirmed Transactions List */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-card overflow-hidden">
         {filtered.length === 0 ? (
           <div className="py-12 text-center px-4">
-            <p className="text-sm text-slate-500">No matching transactions found for this month.</p>
+            <p className="text-sm text-slate-500">
+              No confirmed transactions found for this month.
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -229,7 +474,19 @@ export default function TransactionsClient({
                       {formatShortDate(tx.txDate)}
                     </td>
                     <td className="px-4 md:px-5 py-3.5">
-                      <p className="font-semibold text-slate-900">{tx.title}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-slate-900">{tx.title}</p>
+                        {tx.source === "sms" && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                            SMS
+                          </span>
+                        )}
+                        {tx.accountLast4 && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            •••• {tx.accountLast4}
+                          </span>
+                        )}
+                      </div>
                       <p className="md:hidden text-xs text-slate-500 mt-0.5">
                         {tx.category} • {tx.paymentMode} • {formatShortDate(tx.txDate)}
                       </p>

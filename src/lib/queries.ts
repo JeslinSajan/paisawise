@@ -16,8 +16,11 @@ import type {
   DashboardData,
   Goal,
   GoalPriority,
+  IngestTokenInfo,
   MonthlyPoint,
   Transaction,
+  TransactionSource,
+  TransactionStatus,
   TransactionType,
   BucketType,
   UserProfile,
@@ -35,6 +38,10 @@ export function mapTransactionRow(row: Record<string, unknown>): Transaction {
     txDate: normalizeDateString(row.tx_date),
     notes: String(row.notes || ""),
     isRecurring: Boolean(row.is_recurring),
+    status: (String(row.status || "confirmed") === "pending" ? "pending" : "confirmed") as TransactionStatus,
+    accountLast4: String(row.account_last4 || ""),
+    source: (String(row.source || "manual") === "sms" ? "sms" : "manual") as TransactionSource,
+    rawSms: String(row.raw_sms || ""),
     createdAt: String(row.created_at),
   };
 }
@@ -61,17 +68,70 @@ export function mapGoalRow(row: Record<string, unknown>): Goal {
 export async function getUserTransactionsForRange(
   userId: string,
   start: string,
-  end: string
+  end: string,
+  options?: { includePending?: boolean }
 ): Promise<Transaction[]> {
   await ensureSchema();
   const sql = getSql();
+  const rows = options?.includePending
+    ? await sql`
+        SELECT id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring,
+               status, account_last4, source, raw_sms, created_at
+        FROM transactions
+        WHERE user_id = ${userId} AND tx_date >= ${start} AND tx_date <= ${end}
+        ORDER BY tx_date DESC, created_at DESC
+      `
+    : await sql`
+        SELECT id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring,
+               status, account_last4, source, raw_sms, created_at
+        FROM transactions
+        WHERE user_id = ${userId} AND tx_date >= ${start} AND tx_date <= ${end} AND status = 'confirmed'
+        ORDER BY tx_date DESC, created_at DESC
+      `;
+  return rows.map((r) => mapTransactionRow(r as Record<string, unknown>));
+}
+
+export async function getPendingTransactions(userId: string): Promise<Transaction[]> {
+  await ensureSchema();
+  const sql = getSql();
   const rows = await sql`
-    SELECT id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring, created_at
+    SELECT id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring,
+           status, account_last4, source, raw_sms, created_at
     FROM transactions
-    WHERE user_id = ${userId} AND tx_date >= ${start} AND tx_date <= ${end}
+    WHERE user_id = ${userId} AND status = 'pending'
     ORDER BY tx_date DESC, created_at DESC
   `;
   return rows.map((r) => mapTransactionRow(r as Record<string, unknown>));
+}
+
+export async function getPendingCount(userId: string): Promise<number> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT COUNT(*)::int AS cnt FROM transactions WHERE user_id = ${userId} AND status = 'pending'
+  `;
+  return Number((rows[0] as Record<string, unknown> | undefined)?.cnt ?? 0);
+}
+
+export async function getIngestTokenInfo(userId: string): Promise<IngestTokenInfo> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT token_prefix, last_used_at, created_at
+    FROM ingest_tokens
+    WHERE user_id = ${userId}
+    LIMIT 1
+  `;
+  if (rows.length === 0) {
+    return { hasToken: false, prefix: null, lastUsedAt: null, createdAt: null };
+  }
+  const r = rows[0] as Record<string, unknown>;
+  return {
+    hasToken: true,
+    prefix: String(r.token_prefix),
+    lastUsedAt: r.last_used_at ? String(r.last_used_at) : null,
+    createdAt: r.created_at ? String(r.created_at) : null,
+  };
 }
 
 export async function getUserBudgets(userId: string): Promise<Budget[]> {
@@ -107,10 +167,11 @@ export async function getDashboardData(user: UserProfile, month: string): Promis
   const prevMonth = shiftMonth(month, -1);
   const { start: prevStart, end: prevEnd } = getMonthRange(prevMonth);
 
-  const [trendTx, budgets, goals] = await Promise.all([
+  const [trendTx, budgets, goals, pendingCount] = await Promise.all([
     getUserTransactionsForRange(user.id, trendStart, end),
     getUserBudgets(user.id),
     getUserGoals(user.id),
+    getPendingCount(user.id),
   ]);
 
   const currentTx = trendTx.filter((t) => t.txDate >= start && t.txDate <= end);
@@ -228,6 +289,7 @@ export async function getDashboardData(user: UserProfile, month: string): Promis
     goalCount: goals.length,
     totalGoalSaved: Math.round(goals.reduce((s, g) => s + g.currentAmount, 0)),
     totalGoalTarget: Math.round(goals.reduce((s, g) => s + g.targetAmount, 0)),
+    pendingCount,
   };
 }
 

@@ -3,9 +3,16 @@
 import { useState } from "react";
 import { CheckCircle2, Download, Loader2, MonitorSmartphone } from "lucide-react";
 import { CURRENCIES } from "@/lib/constants";
-import type { CurrencyCode, UserProfile } from "@/lib/types";
+import type { CurrencyCode, IngestTokenInfo, UserProfile } from "@/lib/types";
+import SmsAutomationCard from "./SmsAutomationCard";
 
-export default function SettingsClient({ initialUser }: { initialUser: UserProfile }) {
+export default function SettingsClient({
+  initialUser,
+  initialTokenInfo,
+}: {
+  initialUser: UserProfile;
+  initialTokenInfo: IngestTokenInfo;
+}) {
   const [name, setName] = useState(initialUser.name);
   const [currency, setCurrency] = useState<CurrencyCode>(initialUser.currency);
   const [monthlyIncome, setMonthlyIncome] = useState(String(initialUser.monthlyIncome || ""));
@@ -209,6 +216,9 @@ export default function SettingsClient({ initialUser }: { initialUser: UserProfi
           Save Settings
         </button>
       </form>
+
+      {/* Bank SMS Automation Card */}
+      <SmsAutomationCard initialTokenInfo={initialTokenInfo} currency={currency} />
 
       {/* Install on Mobile & Windows Guide */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-card space-y-3">

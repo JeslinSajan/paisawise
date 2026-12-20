@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSchema, getSql } from "@/lib/db";
 import { getCurrentMonth, getMonthRange } from "@/lib/format";
-import { getUserTransactionsForRange, mapTransactionRow } from "@/lib/queries";
+import {
+  getPendingTransactions,
+  getUserTransactionsForRange,
+  mapTransactionRow,
+} from "@/lib/queries";
 import { transactionSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +26,11 @@ export async function GET(req: Request) {
     const q = (searchParams.get("q") ?? "").trim().toLowerCase();
 
     const { start, end } = getMonthRange(month);
-    let transactions = await getUserTransactionsForRange(user.id, start, end);
+    const [allMonthTx, pendingTransactions] = await Promise.all([
+      getUserTransactionsForRange(user.id, start, end),
+      getPendingTransactions(user.id),
+    ]);
+    let transactions = allMonthTx;
 
     if (typeFilter === "income" || typeFilter === "expense") {
       transactions = transactions.filter((t) => t.type === typeFilter);
@@ -44,11 +52,17 @@ export async function GET(req: Request) {
           t.title.toLowerCase().includes(q) ||
           t.category.toLowerCase().includes(q) ||
           t.notes.toLowerCase().includes(q) ||
-          t.paymentMode.toLowerCase().includes(q)
+          t.paymentMode.toLowerCase().includes(q) ||
+          t.accountLast4.toLowerCase().includes(q)
       );
     }
 
-    return NextResponse.json({ month, transactions });
+    return NextResponse.json({
+      month,
+      transactions,
+      pendingTransactions,
+      pendingCount: pendingTransactions.length,
+    });
   } catch (err) {
     console.error("Transactions GET error:", err);
     return NextResponse.json({ error: "Failed to load transactions." }, { status: 500 });
@@ -78,13 +92,16 @@ export async function POST(req: Request) {
 
     const rows = await sql`
       INSERT INTO transactions (
-        id, user_id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring
+        id, user_id, type, bucket, category, title, amount, payment_mode, tx_date,
+        notes, is_recurring, status, account_last4, source, raw_sms
       )
       VALUES (
         ${id}, ${user.id}, ${d.type}, ${bucket}, ${d.category}, ${d.title}, ${d.amount},
-        ${d.paymentMode}, ${d.txDate}, ${d.notes}, ${d.isRecurring}
+        ${d.paymentMode}, ${d.txDate}, ${d.notes}, ${d.isRecurring}, 'confirmed',
+        ${d.accountLast4 ?? ""}, 'manual', ''
       )
-      RETURNING id, type, bucket, category, title, amount, payment_mode, tx_date, notes, is_recurring, created_at
+      RETURNING id, type, bucket, category, title, amount, payment_mode, tx_date, notes,
+                is_recurring, status, account_last4, source, raw_sms, created_at
     `;
 
     return NextResponse.json(

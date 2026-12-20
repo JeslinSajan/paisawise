@@ -23,7 +23,7 @@ export async function GET() {
     await ensureSchema();
     const sql = getSql();
     const rows = await sql`
-      SELECT tx_date, type, bucket, category, title, amount, payment_mode, is_recurring, notes
+      SELECT tx_date, type, bucket, category, title, amount, payment_mode, is_recurring, status, account_last4, source, notes
       FROM transactions
       WHERE user_id = ${user.id}
       ORDER BY tx_date DESC, created_at DESC
@@ -31,12 +31,15 @@ export async function GET() {
 
     const header = [
       "Date",
+      "Status",
+      "Source",
       "Type",
       "Bucket",
       "Category",
       "Title",
       `Amount (${user.currency})`,
       "Payment Mode",
+      "Account",
       "Recurring",
       "Notes",
     ].join(",");
@@ -45,12 +48,15 @@ export async function GET() {
       const row = r as Record<string, unknown>;
       return [
         csvCell(normalizeDateString(row.tx_date)),
+        csvCell(row.status || "confirmed"),
+        csvCell(row.source || "manual"),
         csvCell(row.type),
         csvCell(row.bucket),
         csvCell(row.category),
         csvCell(row.title),
         csvCell(Number(row.amount).toFixed(2)),
         csvCell(row.payment_mode),
+        csvCell(row.account_last4 ? `••••${row.account_last4}` : ""),
         csvCell(row.is_recurring ? "Yes" : "No"),
         csvCell(row.notes),
       ].join(",");

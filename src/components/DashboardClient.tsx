@@ -95,6 +95,29 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
         </div>
       </div>
 
+      {/* Pending SMS Review Banner */}
+      {data.pendingCount > 0 && (
+        <Link
+          href="/transactions"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border bg-amber-50 border-amber-200 hover:bg-amber-100/70 transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-full bg-amber-500 text-white text-xs font-bold">
+              {data.pendingCount}
+            </span>
+            <p className="text-xs sm:text-sm font-semibold text-amber-900">
+              {data.pendingCount === 1
+                ? "1 bank SMS transaction is pending your confirmation"
+                : `${data.pendingCount} bank SMS transactions are pending your confirmation`}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 shrink-0">
+            Review
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
+      )}
+
       {/* Top Coach Insight Banner */}
       {data.topInsight && (
         <Link

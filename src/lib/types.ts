@@ -2,6 +2,8 @@ export type CurrencyCode = "INR" | "USD" | "EUR" | "GBP";
 export type TransactionType = "income" | "expense";
 export type BucketType = "income" | "need" | "want" | "savings";
 export type GoalPriority = "high" | "medium" | "low";
+export type TransactionStatus = "pending" | "confirmed";
+export type TransactionSource = "manual" | "sms";
 
 export interface UserProfile {
   id: string;
@@ -25,7 +27,18 @@ export interface Transaction {
   txDate: string; // YYYY-MM-DD
   notes: string;
   isRecurring: boolean;
+  status: TransactionStatus;
+  accountLast4: string;
+  source: TransactionSource;
+  rawSms: string;
   createdAt: string;
+}
+
+export interface IngestTokenInfo {
+  hasToken: boolean;
+  prefix: string | null;
+  lastUsedAt: string | null;
+  createdAt: string | null;
 }
 
 export interface Budget {
@@ -84,6 +97,7 @@ export interface DashboardData {
   goalCount: number;
   totalGoalSaved: number;
   totalGoalTarget: number;
+  pendingCount: number;
 }
 
 export type InsightSeverity = "critical" | "warning" | "positive" | "tip";
