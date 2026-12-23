@@ -77,3 +77,30 @@ CREATE TABLE IF NOT EXISTS goals (
 );
 
 CREATE INDEX IF NOT EXISTS idx_goals_user_id ON goals(user_id);
+
+CREATE TABLE IF NOT EXISTS challenge_profiles (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  target_amount NUMERIC(12, 2) NOT NULL DEFAULT 101000,
+  step_amount NUMERIC(12, 2) NOT NULL DEFAULT 20,
+  total_slots INTEGER NOT NULL DEFAULT 100,
+  bank_name TEXT NOT NULL DEFAULT '',
+  account_label TEXT NOT NULL DEFAULT '',
+  account_last4 TEXT NOT NULL DEFAULT '',
+  upi_id TEXT NOT NULL DEFAULT '',
+  auto_pay_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  auto_pay_frequency TEXT NOT NULL DEFAULT 'weekly' CHECK (auto_pay_frequency IN ('daily', 'weekly', 'monthly')),
+  auto_pay_amount NUMERIC(12, 2) NOT NULL DEFAULT 1010,
+  auto_pay_day INTEGER NOT NULL DEFAULT 1,
+  log_to_transactions BOOLEAN NOT NULL DEFAULT TRUE,
+  started_at DATE NOT NULL DEFAULT CURRENT_DATE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS challenge_slots (
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slot_number INTEGER NOT NULL CHECK (slot_number >= 1 AND slot_number <= 100),
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  tx_id UUID,
+  PRIMARY KEY (user_id, slot_number)
+);

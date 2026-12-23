@@ -155,3 +155,38 @@ export interface CoachData {
   }[];
   methods: SavingsMethod[];
 }
+
+export type AutoPayFrequency = "daily" | "weekly" | "monthly";
+
+export interface ChallengeProfile {
+  targetAmount: number;
+  stepAmount: number;
+  totalSlots: number;
+  bankName: string;
+  accountLabel: string;
+  accountLast4: string;
+  upiId: string;
+  autoPayEnabled: boolean;
+  autoPayFrequency: AutoPayFrequency;
+  autoPayAmount: number;
+  autoPayDay: number;
+  logToTransactions: boolean;
+  startedAt: string;
+}
+
+export interface ChallengeSlotPaid {
+  slotNumber: number;
+  amount: number;
+  paidAt: string;
+  txId: string | null;
+}
+
+export interface ChallengeData {
+  profile: ChallengeProfile;
+  paidSlots: ChallengeSlotPaid[];
+  totalSaved: number;
+  remainingAmount: number;
+  slotsDone: number;
+  slotsRemaining: number;
+  last10Remaining: number;
+}

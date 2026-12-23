@@ -73,3 +73,31 @@ export const settingsSchema = z
     message: "Needs, Wants, and Savings percentages must add up to 100%.",
     path: ["savingsPct"],
   });
+
+export const challengeSettingsSchema = z.object({
+  bankName: z.string().trim().max(80).optional().default(""),
+  accountLabel: z.string().trim().max(80).optional().default(""),
+  accountLast4: z
+    .string()
+    .trim()
+    .regex(/^$|^\d{4}$/, "Enter exactly 4 digits for account last 4")
+    .optional()
+    .default(""),
+  upiId: z
+    .string()
+    .trim()
+    .max(100)
+    .regex(/^$|^[a-zA-Z0-9._\-]+@[a-zA-Z0-9.\-]+$/, "Enter a valid UPI ID (e.g. name@okaxis)")
+    .optional()
+    .default(""),
+  autoPayEnabled: z.boolean().optional().default(false),
+  autoPayFrequency: z.enum(["daily", "weekly", "monthly"]).optional().default("weekly"),
+  autoPayAmount: z.coerce.number().finite().min(20).max(101000).optional().default(1010),
+  autoPayDay: z.coerce.number().int().min(1).max(31).optional().default(1),
+  logToTransactions: z.boolean().optional().default(true),
+});
+
+export const challengeSlotsActionSchema = z.object({
+  action: z.enum(["mark_paid", "unmark"]),
+  slots: z.array(z.coerce.number().int().min(1).max(100)).min(1).max(100),
+});

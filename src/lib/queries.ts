@@ -9,9 +9,13 @@ import {
   shiftMonth,
 } from "./format";
 import type {
+  AutoPayFrequency,
   Budget,
   BudgetWithUsage,
   CategorySlice,
+  ChallengeData,
+  ChallengeProfile,
+  ChallengeSlotPaid,
   CoachData,
   DashboardData,
   Goal,
@@ -313,4 +317,87 @@ export async function getCoachData(user: UserProfile, month: string): Promise<Co
     budgets,
     goals,
   });
+}
+
+export async function getChallengeData(userId: string): Promise<ChallengeData> {
+  await ensureSchema();
+  const sql = getSql();
+
+  const [profileRows, slotRows] = await Promise.all([
+    sql`
+      SELECT target_amount, step_amount, total_slots, bank_name, account_label, account_last4,
+             upi_id, auto_pay_enabled, auto_pay_frequency, auto_pay_amount, auto_pay_day,
+             log_to_transactions, started_at
+      FROM challenge_profiles
+      WHERE user_id = ${userId}
+      LIMIT 1
+    `,
+    sql`
+      SELECT slot_number, amount, paid_at, tx_id
+      FROM challenge_slots
+      WHERE user_id = ${userId}
+      ORDER BY slot_number ASC
+    `,
+  ]);
+
+  const p = profileRows[0] as Record<string, unknown> | undefined;
+  const profile: ChallengeProfile = p
+    ? {
+        targetAmount: Number(p.target_amount ?? 101000),
+        stepAmount: Number(p.step_amount ?? 20),
+        totalSlots: Number(p.total_slots ?? 100),
+        bankName: String(p.bank_name || ""),
+        accountLabel: String(p.account_label || ""),
+        accountLast4: String(p.account_last4 || ""),
+        upiId: String(p.upi_id || ""),
+        autoPayEnabled: Boolean(p.auto_pay_enabled),
+        autoPayFrequency: (String(p.auto_pay_frequency || "weekly") as AutoPayFrequency),
+        autoPayAmount: Number(p.auto_pay_amount ?? 1010),
+        autoPayDay: Number(p.auto_pay_day ?? 1),
+        logToTransactions: p.log_to_transactions !== false,
+        startedAt: normalizeDateString(p.started_at),
+      }
+    : {
+        targetAmount: 101000,
+        stepAmount: 20,
+        totalSlots: 100,
+        bankName: "",
+        accountLabel: "",
+        accountLast4: "",
+        upiId: "",
+        autoPayEnabled: false,
+        autoPayFrequency: "weekly",
+        autoPayAmount: 1010,
+        autoPayDay: 1,
+        logToTransactions: true,
+        startedAt: normalizeDateString(new Date()),
+      };
+
+  const paidSlots: ChallengeSlotPaid[] = slotRows.map((r) => {
+    const row = r as Record<string, unknown>;
+    return {
+      slotNumber: Number(row.slot_number),
+      amount: Number(row.amount),
+      paidAt: String(row.paid_at),
+      txId: row.tx_id ? String(row.tx_id) : null,
+    };
+  });
+
+  const paidSet = new Set(paidSlots.map((s) => s.slotNumber));
+  const totalSaved = paidSlots.reduce((sum, s) => sum + s.amount, 0);
+  const remainingAmount = Math.max(0, profile.targetAmount - totalSaved);
+  let last10Remaining = 0;
+  for (let i = 91; i <= 100; i++) {
+    if (!paidSet.has(i)) last10Remaining += i * profile.stepAmount;
+  }
+
+  return {
+    profile,
+    paidSlots,
+    totalSaved: Math.round(totalSaved),
+    remainingAmount: Math.round(remainingAmount),
+    slotsDone: paidSlots.length,
+    slotsRemaining: Math.max(0, profile.totalSlots - paidSlots.length),
+    last10Remaining: Math.round(last10Remaining),
+  };
 }

@@ -11,9 +11,16 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { formatMoney, formatMonthLabel } from "@/lib/format";
-import type { CoachData } from "@/lib/types";
+import type { ChallengeData, CoachData } from "@/lib/types";
+import ChallengeCard from "./ChallengeCard";
 
-export default function CoachClient({ initialData }: { initialData: CoachData }) {
+export default function CoachClient({
+  initialData,
+  initialChallenge,
+}: {
+  initialData: CoachData;
+  initialChallenge: ChallengeData;
+}) {
   const [data] = useState<CoachData>(initialData);
   const [cutPercent, setCutPercent] = useState(20);
   const [annualReturn, setAnnualReturn] = useState(7);
@@ -119,6 +126,9 @@ export default function CoachClient({ initialData }: { initialData: CoachData })
           />
         </div>
       </div>
+
+      {/* 100-Day ₹1,01,000 Any-Order Challenge */}
+      <ChallengeCard initialData={initialChallenge} currency={currency} />
 
       {/* Personalized Action Plan */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-card">
